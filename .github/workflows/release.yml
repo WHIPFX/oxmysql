@@ -70,7 +70,7 @@ jobs:
         run: |
           mkdir -p ./temp/oxmysql/{web,lib}
           cp ./{LICENSE,README.md,fxmanifest.lua,ui.lua} ./temp/oxmysql
-          cp ./lib/MySQL.lua ./temp/oxmysql/lib
+          cp ./lib/{MySQL,Builder}.lua ./temp/oxmysql/lib
           cp -r ./dist ./logger ./temp/oxmysql
           cp -r ./web/build ./temp/oxmysql/web/
           cd ./temp && zip -r ../oxmysql.zip ./oxmysql

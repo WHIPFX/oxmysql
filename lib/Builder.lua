@@ -43,10 +43,12 @@ local function builderArray(value, label, map, allowEmpty)
 	local length = #value
 	local count = 0
 	for key in pairs(value) do
-		assert(type(key) == 'number' and key >= 1 and key <= length and key % 1 == 0, 'queryBuilder: ' .. label .. ' must be a dense array')
+		assert(type(key) == 'number' and key >= 1 and key <= length and key % 1 == 0,
+			'queryBuilder: ' .. label .. ' must be a dense array')
 		count = count + 1
 	end
-	assert(count == length and (allowEmpty or length > 0), 'queryBuilder: ' .. label .. ' must be a dense array with the required elements')
+	assert(count == length and (allowEmpty or length > 0),
+		'queryBuilder: ' .. label .. ' must be a dense array with the required elements')
 	local result = {}
 	for index = 1, length do
 		result[index] = map(value[index])
@@ -84,7 +86,8 @@ local function builderValues(values)
 end
 
 local function builderIdentifier(name)
-	assert(type(name) == 'string' and #name > 0 and not name:find('^%.') and not name:find('%.$') and not name:find('%.%.'),
+	assert(
+		type(name) == 'string' and #name > 0 and not name:find('^%.') and not name:find('%.$') and not name:find('%.%.'),
 		'queryBuilder: expected a non-empty dot-separated identifier')
 	local parts = {}
 	for part in name:gmatch('[^.]+') do
@@ -170,7 +173,8 @@ local function copyPredicate(value, depth)
 	depth = depth or 0
 	assert(depth < 64, 'queryBuilder: predicate nesting exceeds 64 levels')
 	if type(value) == 'table' and rawget(value, 'kind') == 'raw' then return copyRaw(value) end
-	builderRecord(value, { kind = true, operator = true, column = true, value = true, values = true, predicates = true }, 'predicate')
+	builderRecord(value, { kind = true, operator = true, column = true, value = true, values = true, predicates = true },
+		'predicate')
 	if value.kind == 'comparison' then
 		builderRecord(value, { kind = true, operator = true, column = true, value = true }, 'comparison')
 		assert(comparisonOperators[value.operator], 'queryBuilder: unsupported comparison operator')
@@ -178,7 +182,13 @@ local function copyPredicate(value, depth)
 	elseif value.kind == 'collection' then
 		builderRecord(value, { kind = true, operator = true, column = true, values = true }, 'collection')
 		assert(value.operator == 'inArray', 'queryBuilder: unsupported collection operator')
-		return { kind = 'collection', operator = 'inArray', column = columnExpression(value.column), values = builderArray(value.values, 'inArray values', builderValue, true) }
+		return {
+			kind = 'collection',
+			operator = 'inArray',
+			column = columnExpression(value.column),
+			values =
+				builderArray(value.values, 'inArray values', builderValue, true)
+		}
 	elseif value.kind == 'null' then
 		builderRecord(value, { kind = true, operator = true, column = true }, 'null predicate')
 		assert(value.operator == 'isNull' or value.operator == 'isNotNull', 'queryBuilder: unsupported null operator')
@@ -198,12 +208,23 @@ end
 local function groupPredicate(operator, ...)
 	local predicates = { ... }
 	assert(select('#', ...) == #predicates, 'queryBuilder: ' .. operator .. ' requires non-nil predicates')
-	return { kind = 'group', operator = operator, predicates = builderArray(predicates, operator .. ' predicates', copyPredicate) }
+	return {
+		kind = 'group',
+		operator = operator,
+		predicates = builderArray(predicates, operator .. ' predicates',
+			copyPredicate)
+	}
 end
 
 Builder.op = {
 	inArray = function(column, values)
-		return { kind = 'collection', operator = 'inArray', column = columnExpression(column), values = builderArray(values, 'inArray values', builderValue, true) }
+		return {
+			kind = 'collection',
+			operator = 'inArray',
+			column = columnExpression(column),
+			values = builderArray(
+				values, 'inArray values', builderValue, true)
+		}
 	end,
 	isNull = function(column)
 		return { kind = 'null', operator = 'isNull', column = columnExpression(column) }
@@ -319,7 +340,8 @@ end
 
 local function executeBuilder(spec, mode, cb)
 	if cb ~= nil then
-		assert(type(cb) == 'function' or (type(cb) == 'table' and cb.__cfx_functionReference), 'queryBuilder: callback must be a function')
+		assert(type(cb) == 'function' or (type(cb) == 'table' and cb.__cfx_functionReference),
+			'queryBuilder: callback must be a function')
 		return oxmysql.queryBuilder(nil, spec, mode, cb, resourceName, options.return_callback_errors)
 	end
 	return await(oxmysql.queryBuilder, spec, mode)
@@ -362,7 +384,8 @@ end
 function builderMethods:insert(values, cb)
 	local state = mutationState(self)
 	assert(state.where == nil and state.allowAll == nil, 'queryBuilder: insert does not support where() or allowAll()')
-	assert(type(values) == 'table' and getmetatable(values) == nil, 'queryBuilder: insert requires a row or a dense array of rows')
+	assert(type(values) == 'table' and getmetatable(values) == nil,
+		'queryBuilder: insert requires a row or a dense array of rows')
 	local rows
 	if type(next(values)) == 'number' or rawget(values, 1) ~= nil then
 		rows = builderArray(values, 'insert rows', builderValues)
@@ -400,7 +423,8 @@ end
 
 local function filteredMutationSpec(builder, kind)
 	local state = mutationState(builder)
-	assert(state.where ~= nil or state.allowAll == true, 'queryBuilder: ' .. kind .. ' requires a predicate or allowAll()')
+	assert(state.where ~= nil or state.allowAll == true,
+		'queryBuilder: ' .. kind .. ' requires a predicate or allowAll()')
 	local spec = { kind = kind, table = copyIdentifier(state.from), allowAll = state.allowAll }
 	if state.where then spec.where = copyPredicate(state.where) end
 	return spec
@@ -416,4 +440,4 @@ function builderMethods:delete(cb)
 	return executeBuilder(filteredMutationSpec(self, 'delete'), 'delete', cb)
 end
 
-_ENV.Builder = Builder
+return Builder

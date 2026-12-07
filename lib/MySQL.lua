@@ -153,3 +153,5 @@ function MySQL.startTransaction(cb)
 end
 
 _ENV.MySQL = MySQL
+
+return MySQL

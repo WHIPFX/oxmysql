@@ -31,18 +31,13 @@ export const rawExecute = async (
     return logError(invokingResource, cb, isPromise, err, query, parameters);
   }
 
-  let conn;
-
-  try {
-    //! whip P-001 patch (WHIPFX): this line is kept in the build, where WHIP's setup report counts the four of them.
-    // A failed getConnection (database down or restarting) answers the caller as an error
-    // instead of escaping as an unawaited rejection that leaves the caller waiting forever.
-    conn = await getConnection(connectionId);
-  } catch (err: any) {
-    return logError(invokingResource, cb, isPromise, err, query, parameters);
-  }
-
-  await using connection = conn;
+  // See rawQuery: a failed checkout must reach the caller.
+  //! whip P-001 patch (WHIPFX): this line is kept in the build, where WHIP's setup report counts the four of them.
+  // Upstream now answers the caller itself here (#301); WHIPFX keeps the mark and adds the same for startTransaction.
+  await using connection = await getConnection(connectionId).catch((err) => {
+    logError(invokingResource, cb, isPromise, err, query, parameters);
+    return undefined;
+  });
 
   if (!connection) return;
 

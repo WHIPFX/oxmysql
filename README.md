@@ -1,14 +1,14 @@
 > **This is WHIPFX's fork of [oxmysql](https://github.com/overextended/oxmysql), installed by
 > [WHIP](https://github.com/WHIPFX/txAdmin-recipe).**
 >
-> It's oxmysql 2.14.3 with one fix. When no database connection is available (the database is down or restarting),
+> It's oxmysql 2.14.4 with one fix. When no database connection is available (the database is down or restarting),
 > every query call (`query`, `single`, `scalar`, `insert`, `update`, `prepare`, `rawExecute`, `transaction` and
-> `startTransaction`) answers its caller with an error at once. In upstream oxmysql the error is lost and the caller
-> waits forever. Everything else is upstream's.
+> `startTransaction`) answers its caller with an error at once. Upstream 2.14.4 does this for every call but
+> `startTransaction`, whose caller still waits forever. Everything else is upstream's.
 >
-> - **Download:** `oxmysql.zip` from release [v2.14.3-whip.1](https://github.com/WHIPFX/oxmysql/releases/tag/v2.14.3-whip.1).
+> - **Download:** `oxmysql.zip` from release [v2.14.4-whip.1](https://github.com/WHIPFX/oxmysql/releases/tag/v2.14.4-whip.1).
 >   Unzip it into your resources folder (WHIP's recipe uses `resources/[ox]`) and ensure it before `whip_core`. The
->   download links further down are upstream's build, without the fix.
+>   download links further down are upstream's build, without the `startTransaction` fix.
 > - **With WHIP:** stock oxmysql works too, but whip_core gives up on a stuck query after 65 seconds. WHIP's setup
 >   report (`whipsetup` in the server console) says which one your server runs.
 > - **License:** upstream's, unchanged: LGPL-3.0-or-later. See [LICENSE](./LICENSE) and [NOTICE.md](./NOTICE.md).
@@ -51,9 +51,45 @@ Refer to [NOTICE.md](./NOTICE.md) for additional information and legal notices.
 - Support for URI connection strings and semicolon separated values.
 - Improved parameter checking and error handling.
 
+## Lua query builder
+
+Load the Builder library using [cfxlua-require](https://github.com/overextended/cfxlua-require).
+
+```lua
+local Builder = require '@oxmysql.lib.Builder'
+local MySQL = require '@oxmysql.lib.MySQL'
+```
+
+`Builder` provides SELECT, INSERT, and UPDATE queries and predicate operators.
+`MySQL` continues to provide the existing raw SQL functions.
+
+```lua
+local users = Builder.table('users')
+    :select({ 'id', 'name' })
+    :where(Builder.op.eq('active', true))
+    :limit(10)
+    :get()
+
+local insertId = Builder.table('users'):insert({ name = 'Avery', active = true })
+
+local affectedRows = Builder.table('users')
+    :where(Builder.op.eq('id', insertId))
+    :update({ active = false })
+
+local count = MySQL.scalar.await('SELECT COUNT(*) FROM users')
+```
+
+- `insert(rowOrRows, callback?)` accepts a non-empty row map or a dense array of rows with identical column names.
+- `update(values, callback?)` requires a `where` predicate; use `:allowAll():update(values)` to deliberately update every row.
+
+Without callbacks, both terminals await internally. Mutation values use the same scalar rules as predicates. Column map keys must be unqualified names.  
+`select()` and `limit()` are unsupported on mutations; `where()` and `allowAll()` are unsupported on inserts.
+
+For coding agents, the [oxmysql query builder skill](./skills/oxmysql-query-builder/SKILL.md) covers imports, supported queries, execution behavior, and migration from the earlier `MySQL` builder namespace.
+
 ## 🧾 Logging
 
-We have included a module for submitting error logs to [Fivemanage](https://refer.fivemanage.com/overextended), a cloud management service tailored for game servers. Additional logging options and support for other services will be available in the future.
+We have included a module for submitting error logs to [Fivemanage](https://refer.fivemanage.com/overextended), a cloud management service tailored for game servers. This will be moved to [Ox.Logger](https://overextended.dev/docs/ox_lib/Logger/Server) in the future.
 
 ## Lua Language Server
 

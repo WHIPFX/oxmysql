@@ -1,7 +1,7 @@
 import { parseArguments } from '../utils/parseArguments';
 import { setCallback } from '../utils/setCallback';
 import { parseResponse } from '../utils/parseResponse';
-import { logQuery, logError } from '../logger';
+import { logQuery, logError, logBuilderTiming } from '../logger';
 import type { CFXCallback, CFXParameters } from '../types';
 import type { QueryType } from '../types';
 import { getConnection } from './connection';
@@ -18,33 +18,39 @@ export const rawQuery = async (
   cb?: CFXCallback,
   isPromise?: boolean,
   connectionId?: number,
+  builder?: { debug: boolean },
 ) => {
   cb = setCallback(parameters, cb);
-  try {
-    [query, parameters] = parseArguments(query, parameters);
-  } catch (err: any) {
-    return logError(invokingResource, cb, isPromise, err, query, parameters);
+  if (!builder) {
+    try {
+      [query, parameters] = parseArguments(query, parameters);
+    } catch (err: any) {
+      return logError(invokingResource, cb, isPromise, err, query, parameters);
+    }
   }
 
-  let conn;
-
-  try {
-    //! whip P-001 patch (WHIPFX): this line is kept in the build, where WHIP's setup report counts the four of them.
-    // A failed getConnection (database down or restarting) answers the caller as an error
-    // instead of escaping as an unawaited rejection that leaves the caller waiting forever.
-    conn = await getConnection(connectionId);
-  } catch (err: any) {
-    return logError(invokingResource, cb, isPromise, err, query, parameters);
-  }
-
-  await using connection = conn;
+  // Nothing awaits rawQuery, so a failed checkout (e.g. the database is unreachable) has to be
+  // reported here or the caller never hears back.
+  //! whip P-001 patch (WHIPFX): this line is kept in the build, where WHIP's setup report counts the four of them.
+  // Upstream now answers the caller itself here (#301); WHIPFX keeps the mark and adds the same for startTransaction.
+  await using connection = await getConnection(connectionId).catch((err) => {
+    logError(invokingResource, cb, isPromise, err, query, parameters);
+    return undefined;
+  });
 
   if (!connection) return;
 
+  const builderDebug = builder?.debug ?? false;
+  let queryStartedAt: number | undefined;
   try {
     const hasProfiler = await runProfiler(connection, invokingResource);
-    const startTime = !hasProfiler && performance.now();
-    const result = await connection.query(query, parameters);
+    if (!hasProfiler || builderDebug) queryStartedAt = performance.now();
+    const result = builder
+      ? await connection.execute(query, parameters, { preserveQueryTypes: true })
+      : await connection.query(query, parameters);
+    let executionTime = queryStartedAt === undefined ? undefined : performance.now() - queryStartedAt;
+    queryStartedAt = undefined;
+    const builderExecutionTime = builderDebug ? executionTime : undefined;
 
     if (hasProfiler) {
       try {
@@ -54,14 +60,15 @@ export const rawQuery = async (
           )
         );
 
-        if (profiler[0]) logQuery(invokingResource, query, parseFloat(profiler[0].duration), parameters);
+        if (profiler[0]) executionTime = parseFloat(profiler[0].duration);
       } catch {
         // Database doesn't actually support INFORMATION_SCHEMA.PROFILING (e.g. TiDB) even though
-        // the SET profiling statements succeeded; stop trying and skip logging this duration.
+        // the SET profiling statements succeeded; disable profiling for subsequent queries.
         markProfilerUnsupported();
       }
-    } else if (startTime) {
-      logQuery(invokingResource, query, performance.now() - startTime, parameters);
+    }
+    if (executionTime !== undefined) {
+      logQuery(invokingResource, query, executionTime, parameters, builderExecutionTime);
     }
 
     validateResultSet(invokingResource, query, result);
@@ -77,6 +84,8 @@ export const rawQuery = async (
       }
     }
   } catch (err: any) {
+    if (builderDebug && queryStartedAt !== undefined)
+      logBuilderTiming(invokingResource, query, performance.now() - queryStartedAt, true);
     logError(invokingResource, cb, isPromise, err, query, parameters, true);
   }
 };

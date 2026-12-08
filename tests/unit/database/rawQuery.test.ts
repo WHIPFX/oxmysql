@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeEach, spyOn } from 'bun:test';
+import { TypedParameter } from 'mysql2';
 import { resetNatives, setConvar } from '../../setup';
 import { resetDb, setConnectionFactory, createFakeConnection, type FakeConnection } from '../../helpers/db';
 import * as config from 'config';
@@ -33,6 +34,27 @@ describe('rawQuery', () => {
     expect(received).toEqual({ a: 1 });
   });
 
+  test('builder uses prepared execution with query result semantics even with timing disabled', async () => {
+    conn.queue.push([{ id: 1 }, { id: 2 }]);
+    const bindings = [42, 1.25, 1e-7, 9007199254741000, 18446744073709550000, 18446744073709552000, true, null, 'foo'];
+    const sql = `SELECT ${bindings.map(() => '?').join(', ')}`;
+    const result = await rawQuery('single', 'res', sql, bindings, undefined, undefined, undefined, { debug: false });
+
+    expect(result).toEqual({ id: 1 });
+    expect(conn.ops()).toEqual(['execute', 'release']);
+    expect(conn.calls[0].arg.values).toEqual([
+      TypedParameter.BIGINT(42),
+      TypedParameter.DECIMAL('1.25'),
+      1e-7,
+      TypedParameter.BIGINT('9007199254741000'),
+      TypedParameter.BIGINT.unsigned('18446744073709550000'),
+      TypedParameter.DECIMAL('18446744073709552000'),
+      true,
+      null,
+      'foo',
+    ]);
+  });
+
   test('scalar returns the first column of the first row', async () => {
     conn.queue.push([{ name: 'bob' }]);
     const result = await rawQuery('scalar', 'res', 'SELECT name FROM t WHERE id = ?', [1]);
@@ -52,6 +74,16 @@ describe('rawQuery', () => {
     await rawQuery('insert', 'res', 'INSERT INTO t VALUES (?)', [1, 2], (...a) => args.push(a), true);
     expect(String(args[0][1])).toContain('Expected 1 parameters, but received 2');
     expect(conn.calls).toHaveLength(0); // never reached the DB
+  });
+
+  test('passes a failed connection checkout to the callback instead of rejecting', async () => {
+    setConnectionFactory(() => {
+      throw new Error('connect ECONNREFUSED 127.0.0.1:3306');
+    });
+    const args: any[] = [];
+    await rawQuery(null, 'res', 'SELECT 1', [], (...a) => args.push(a), true);
+    expect(args[0][0]).toBeNull();
+    expect(String(args[0][1])).toContain('ECONNREFUSED');
   });
 
   test('with debug on, profiles the query via INFORMATION_SCHEMA.PROFILING', async () => {

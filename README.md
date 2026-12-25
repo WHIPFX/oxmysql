@@ -1,12 +1,12 @@
 > **This is WHIPFX's fork of [oxmysql](https://github.com/overextended/oxmysql), installed by
 > [WHIP](https://github.com/WHIPFX/txAdmin-recipe).**
 >
-> It's oxmysql 2.14.4 with one fix. When no database connection is available (the database is down or restarting),
+> It's oxmysql 2.15.0 with one fix. When no database connection is available (the database is down or restarting),
 > every query call (`query`, `single`, `scalar`, `insert`, `update`, `prepare`, `rawExecute`, `transaction` and
-> `startTransaction`) answers its caller with an error at once. Upstream 2.14.4 does this for every call but
+> `startTransaction`) answers its caller with an error at once. Upstream 2.15.0 does this for every call but
 > `startTransaction`, whose caller still waits forever. Everything else is upstream's.
 >
-> - **Download:** `oxmysql.zip` from release [v2.14.4-whip.1](https://github.com/WHIPFX/oxmysql/releases/tag/v2.14.4-whip.1).
+> - **Download:** `oxmysql.zip` from release [v2.15.0-whip.1](https://github.com/WHIPFX/oxmysql/releases/tag/v2.15.0-whip.1).
 >   Unzip it into your resources folder (WHIP's recipe uses `resources/[ox]`) and ensure it before `whip_core`. The
 >   download links further down are upstream's build, without the `startTransaction` fix.
 > - **With WHIP:** stock oxmysql works too, but whip_core gives up on a stuck query after 65 seconds. WHIP's setup
@@ -77,6 +77,19 @@ local affectedRows = Builder.table('users')
     :update({ active = false })
 
 local count = MySQL.scalar.await('SELECT COUNT(*) FROM users')
+```
+
+Use `:select('id', 'name')` or `:select({ 'id', 'name' })` to select specific columns. Use `:select('*')` or omit `:select()` to select all columns.
+
+To reuse a lookup, pass each `?` value to `:get(...)` or `:first(...)` in the order the string predicates were added. Both methods accept an optional final callback.
+
+```lua
+local selectStash = Builder.table('ox_inventory')
+    :select('data')
+    :where('owner = ?')
+    :where('name = ?')
+
+local stash = selectStash:first('cid12345', 'armoury')
 ```
 
 - `insert(rowOrRows, callback?)` accepts a non-empty row map or a dense array of rows with identical column names.
